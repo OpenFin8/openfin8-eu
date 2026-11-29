@@ -255,7 +255,7 @@ fn consent_providers_json() -> Vec<serde_json::Value> {
     })]
 }
 
-/// Consent flow declaring the XS2A consent RFW surface (design §4.3b).
+/// Consent flow declaring the XS2A consent SDUI surface (design §4.3b).
 fn consent_flows_json() -> Vec<serde_json::Value> {
     vec![serde_json::json!({
         "id": "eu_xs2a_data_sharing",
