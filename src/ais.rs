@@ -150,9 +150,10 @@ async fn require_valid_consent(
     consent_id: Uuid,
     required_scope: &str,
     service: &str,
-) -> Result<(Uuid, Vec<String>), (StatusCode, String)> {
+) -> Result<(Uuid, Uuid, Vec<String>), (StatusCode, String)> {
     // The Shield gate first (step 5 - the ONLY authorization gate).
     let a = consent::authorize(state, headers, "consents:read").await?;
+    let env_id = a.env_id();
     // Same-transaction discipline: the tenant context is transaction-local
     // (set_config(..., true)) - begin() + context + query on one tx, else
     // FORCE RLS hides the consent row.
@@ -188,7 +189,7 @@ async fn require_valid_consent(
         Some(required_scope),
         &scopes,
     )?;
-    Ok((row.get("customer_id"), scopes))
+    Ok((row.get("customer_id"), env_id, scopes))
 }
 
 // ── The AIS routes ─────────────────────────────────────────────────────
@@ -212,7 +213,7 @@ pub async fn get_accounts(
     headers: axum::http::HeaderMap,
     Path(consent_id): Path<Uuid>,
 ) -> Result<Json<AccountsPassthrough>, (StatusCode, String)> {
-    let _ = require_valid_consent(
+    let (_, env_id, _) = require_valid_consent(
         &state,
         &headers,
         consent_id,
@@ -220,7 +221,7 @@ pub async fn get_accounts(
         consent::SERVICE_AIS,
     )
     .await?;
-    let body = proxy_ledger_list(&state, "/v1/accounts").await?;
+    let body = proxy_ledger_list(&state, env_id, "/v1/accounts").await?;
     Ok(Json(AccountsPassthrough(body)))
 }
 
@@ -242,7 +243,7 @@ pub async fn get_balances(
     headers: axum::http::HeaderMap,
     Path((consent_id, account_id)): Path<(Uuid, String)>,
 ) -> Result<Json<AccountsPassthrough>, (StatusCode, String)> {
-    let _ = require_valid_consent(
+    let (_, env_id, _) = require_valid_consent(
         &state,
         &headers,
         consent_id,
@@ -250,7 +251,12 @@ pub async fn get_balances(
         consent::SERVICE_AIS,
     )
     .await?;
-    let body = proxy_ledger_list(&state, &format!("/v1/accounts/{account_id}/balances")).await?;
+    let body = proxy_ledger_list(
+        &state,
+        env_id,
+        &format!("/v1/accounts/{account_id}/balances"),
+    )
+    .await?;
     Ok(Json(AccountsPassthrough(body)))
 }
 
@@ -273,7 +279,7 @@ pub async fn get_transactions(
     headers: axum::http::HeaderMap,
     Path((consent_id, account_id)): Path<(Uuid, String)>,
 ) -> Result<Json<AccountsPassthrough>, (StatusCode, String)> {
-    let _ = require_valid_consent(
+    let (_, env_id, _) = require_valid_consent(
         &state,
         &headers,
         consent_id,
@@ -281,8 +287,12 @@ pub async fn get_transactions(
         consent::SERVICE_AIS,
     )
     .await?;
-    let body =
-        proxy_ledger_list(&state, &format!("/v1/accounts/{account_id}/transactions")).await?;
+    let body = proxy_ledger_list(
+        &state,
+        env_id,
+        &format!("/v1/accounts/{account_id}/transactions"),
+    )
+    .await?;
     Ok(Json(AccountsPassthrough(body)))
 }
 
@@ -343,7 +353,7 @@ pub async fn confirm_funds(
     Path(consent_id): Path<Uuid>,
     Json(req): Json<FundsConfirmationRequest>,
 ) -> Result<Json<FundsConfirmationResponse>, (StatusCode, String)> {
-    let _ = require_valid_consent(
+    let (_, env_id, _) = require_valid_consent(
         &state,
         &headers,
         consent_id,
@@ -360,14 +370,16 @@ pub async fn confirm_funds(
             "ledger proxy transport absent (workload certificate not provisioned)".into(),
         ))?
         .clone();
-    let resp = http
-        .get(format!(
+    let resp = consent::with_tenant(
+        http.get(format!(
             "{}/v1/accounts/{}/balances",
             state.ledger_url, req.account_id
-        ))
-        .send()
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("ledger proxy: {e}")))?;
+        )),
+        env_id,
+    )
+    .send()
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, format!("ledger proxy: {e}")))?;
     let body: serde_json::Value = resp
         .json()
         .await
@@ -397,6 +409,7 @@ pub async fn confirm_funds(
 /// `openfin8-eu-ledger`; OBVERT - public API only).
 async fn proxy_ledger_list(
     state: &AppState,
+    env_id: Uuid,
     path: &str,
 ) -> Result<serde_json::Value, (StatusCode, String)> {
     let http = state
@@ -406,8 +419,7 @@ async fn proxy_ledger_list(
             "ledger proxy transport absent (workload certificate not provisioned)".into(),
         ))?
         .clone();
-    let resp = http
-        .get(format!("{}{}", state.ledger_url, path))
+    let resp = consent::with_tenant(http.get(format!("{}{}", state.ledger_url, path)), env_id)
         .send()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("ledger proxy: {e}")))?;

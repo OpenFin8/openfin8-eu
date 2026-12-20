@@ -267,7 +267,6 @@ fn consent_flows_json() -> Vec<serde_json::Value> {
     })]
 }
 
-
 /// Print the registration JSON to stdout.
 pub fn print(section: Option<String>) -> anyhow::Result<()> {
     // Leak the two small JSON arrays to satisfy the `'static` field type
@@ -276,7 +275,7 @@ pub fn print(section: Option<String>) -> anyhow::Result<()> {
         Box::leak(consent_providers_json().into_boxed_slice());
     let consent_flows: &'static [serde_json::Value] =
         Box::leak(consent_flows_json().into_boxed_slice());
-        // The utoipa dump lives OUTSIDE this file (OPENAPI_DUMP static in
+    // The utoipa dump lives OUTSIDE this file (OPENAPI_DUMP static in
     // main.rs/lib.rs): test harnesses embedding this file via #[path] carry
     // neither the static nor the openapi module and never print a spec.
     #[cfg(not(test))]

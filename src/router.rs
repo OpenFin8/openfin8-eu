@@ -21,8 +21,8 @@
 //! up); a missing transport degrades loudly at the handler gate (503),
 //! never silently.
 
-use axum::Json;
 use axum::routing::{get, post};
+use axum::Json;
 use openfin8_core::dtos::ServiceHealth;
 use openfin8_core::profile::Profile;
 
@@ -322,5 +322,7 @@ pub fn route_table() -> &'static [(&'static str, &'static str)] {
 /// The EU routes: the Consent API + the SCA ceremonies + PIS + signing
 /// baskets + AIS/PIIS + the Extended Services (adapter-owned XS2A).
 pub fn routes(router: axum::Router<AppState>, state: AppState) -> axum::Router<AppState> {
-    eu_routes!(router).route("/v1/health", get(health)).with_state(state)
+    eu_routes!(router)
+        .route("/v1/health", get(health))
+        .with_state(state)
 }

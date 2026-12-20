@@ -193,16 +193,18 @@ pub async fn create_payment(
             "payments proxy transport absent (workload certificate not provisioned)".into(),
         ))?
         .clone();
-    let resp = http
-        .post(format!("{}/v1/payments", state.payments_url))
-        .json(&serde_json::json!({
-            "customer_id": req.customer_id,
-            "debtor_account": req.debtor_account,
-            "payment": req.instructed_payment,
-        }))
-        .send()
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("payments proxy: {e}")))?;
+    let resp = consent::with_tenant(
+        http.post(format!("{}/v1/payments", state.payments_url))
+            .json(&serde_json::json!({
+                "customer_id": req.customer_id,
+                "debtor_account": req.debtor_account,
+                "payment": req.instructed_payment,
+            })),
+        a.env_id(),
+    )
+    .send()
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, format!("payments proxy: {e}")))?;
     let status = resp.status();
     let body: serde_json::Value = resp
         .json()
@@ -266,7 +268,7 @@ pub async fn get_payment_status(
     Path((product, payment_id)): Path<(String, String)>,
 ) -> Result<Json<PaymentResponse>, (StatusCode, String)> {
     // The Shield gate first (create_payment precedent).
-    let _a = consent::authorize(&state, &headers, "consents:read").await?;
+    let a = consent::authorize(&state, &headers, "consents:read").await?;
     validate_payment_product(&product).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let http = state
         .payments_http()
@@ -275,11 +277,13 @@ pub async fn get_payment_status(
             "payments proxy transport absent (workload certificate not provisioned)".into(),
         ))?
         .clone();
-    let resp = http
-        .get(format!("{}/v1/payments/{payment_id}", state.payments_url))
-        .send()
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("payments proxy: {e}")))?;
+    let resp = consent::with_tenant(
+        http.get(format!("{}/v1/payments/{payment_id}", state.payments_url)),
+        a.env_id(),
+    )
+    .send()
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, format!("payments proxy: {e}")))?;
     let body: serde_json::Value = resp
         .json()
         .await
@@ -314,7 +318,7 @@ pub async fn cancel_payment(
     Path((product, payment_id)): Path<(String, String)>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     // The Shield gate first (create_payment precedent).
-    let _a = consent::authorize(&state, &headers, "consents:write").await?;
+    let a = consent::authorize(&state, &headers, "consents:write").await?;
     validate_payment_product(&product).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let http = state
         .payments_http()
@@ -323,11 +327,13 @@ pub async fn cancel_payment(
             "payments proxy transport absent (workload certificate not provisioned)".into(),
         ))?
         .clone();
-    let resp = http
-        .delete(format!("{}/v1/payments/{payment_id}", state.payments_url))
-        .send()
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("payments proxy: {e}")))?;
+    let resp = consent::with_tenant(
+        http.delete(format!("{}/v1/payments/{payment_id}", state.payments_url)),
+        a.env_id(),
+    )
+    .send()
+    .await
+    .map_err(|e| (StatusCode::BAD_GATEWAY, format!("payments proxy: {e}")))?;
     if !resp.status().is_success() {
         return Err((
             StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY),

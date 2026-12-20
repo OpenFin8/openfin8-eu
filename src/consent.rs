@@ -944,6 +944,23 @@ pub fn stamp_env_id(env_id: Uuid) {
     ENV_ID.with(|c| c.set(env_id));
 }
 
+/// The header a service caller uses to name the tenant it is acting for.
+///
+/// The platform tenancy contract: `x-sentin8-env-id` is replaced by the TLS
+/// context middleware from the Host mapping (the platform-plane host maps to
+/// the SYSTEM env), so a caller on a tenant's behalf must name the tenant
+/// explicitly on this header - the same one func, storage, cron and the CLI
+/// lane read.
+pub(crate) const TARGET_ENV_HEADER: &str = "x-sentin8-target-env-id";
+
+/// Pin the tenant onto an outbound ledger/payments request.
+pub(crate) fn with_tenant(
+    builder: reqwest::RequestBuilder,
+    env_id: Uuid,
+) -> reqwest::RequestBuilder {
+    builder.header(TARGET_ENV_HEADER, env_id.to_string())
+}
+
 // ── Tests ──────────────────────────────────────────────────────────────
 
 #[cfg(test)]
